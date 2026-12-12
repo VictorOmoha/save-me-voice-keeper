@@ -132,7 +132,7 @@ it('does not claim future work or access a deleting account', async () => {
   expect(await claimRun(ref)).toBeNull();
   await ref.update({next_run_at: stamp()});
   const claim = await claimRun(ref);
-  await db.collection('account_deletions').doc(closing).set({status: 'pending'});
+  await db.collection('account_deletions').doc(closing).set({status: 'pending', leaseUntil: Date.now() + 60_000});
   expect(await checkpoint(ref, claim!.lease, () => ({result: 'Should never commit'}))).toBeNull();
   await expect(create({}, closing)).rejects.toThrow('deletion');
 });

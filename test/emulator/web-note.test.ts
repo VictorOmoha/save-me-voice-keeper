@@ -44,6 +44,28 @@ it("refuses unknown plans and accounts being deleted", async () => {
   await db.collection("billing_entitlements").doc(uid).set({plan: "unrecognized"});
   await expect(storeWebNote(uid, note, db)).rejects.toMatchObject({code: "ENTITLEMENT_UNKNOWN_PLAN"});
   const closing = randomUUID();
-  await db.collection("account_deletions").doc(closing).set({status: "pending"});
+  await db.collection("account_deletions").doc(closing).set({status: "pending", leaseUntil: Date.now() + 60_000});
   await expect(storeWebNote(closing, note, db)).rejects.toMatchObject({status: 403});
+});
+
+it("requires a Firebase session and saves only for its owner over HTTP", async () => {
+  const auth = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  const port = process.env.FUNCTIONS_EMULATOR_PORT ?? "5001";
+  if (!auth || !/^127\.0\.0\.1:\d+$/.test(auth) || !/^\d+$/.test(port)) throw new Error("Loopback emulators required");
+  const endpoint = "http://127.0.0.1:" + port + "/demo-saveme/us-central1/saveWebNote";
+  const post = (token?: string) => fetch(endpoint, {
+    method: "POST", headers: {"Content-Type": "application/json", ...(token ? {Authorization: "Bearer " + token} : {})},
+    body: JSON.stringify({...note, user_id: "ignored"}),
+  });
+  expect((await post()).status).toBe(401);
+  const signup = await fetch("http://" + auth + "/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo", {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({returnSecureToken: true}),
+  });
+  const {idToken, localId} = await signup.json();
+  expect(idToken).toBeTruthy();
+  const response = await post(idToken);
+  expect(response.status).toBe(200);
+  const {id, success} = await response.json();
+  expect(success).toBe(true);
+  expect((await db.collection("entries").doc(id).get()).data()?.user_id).toBe(localId);
 });

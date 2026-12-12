@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {FieldValue} from "firebase-admin/firestore";
 import * as admin from "firebase-admin";
 import * as functions from "firebase-functions";
 import {verifyAuth} from "../common/auth";
@@ -41,7 +42,7 @@ export async function storeWebNote(uid: string, note: ReturnType<typeof parseWeb
       return;
     }
     const plan = await readUserEntitlements(uid, db, tx);
-    const now = admin.firestore.FieldValue.serverTimestamp();
+    const now = FieldValue.serverTimestamp();
     if (plan.entryLimit !== null) {
       const usage = db.collection("entitlement_usage").doc(uid);
       await tx.get(usage);

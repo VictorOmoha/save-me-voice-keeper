@@ -98,7 +98,7 @@ it('honors pause and account deletion before dispatch', async () => {
   });
   await expect(externalAction(ref, lease, run, action)).rejects.toThrow('paused');
   expect(call).not.toHaveBeenCalled();
-  await db.collection('account_deletions').doc(uid).set({status: 'pending'});
+  await db.collection('account_deletions').doc(uid).set({status: 'pending', leaseUntil: Date.now() + 60_000});
   await expect(changeConnection(db, uid, {operation: 'tools', id, revision: connection.revision, tools: []})).rejects.toThrow('deletion');
 });
 it('invalidates approval after tool access changes', async () => {

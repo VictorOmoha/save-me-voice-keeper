@@ -170,6 +170,7 @@ async function main() {
     FIRESTORE_EMULATOR_HOST: `127.0.0.1:${PORTS.firestore}`,
     FIREBASE_STORAGE_EMULATOR_HOST: `127.0.0.1:${PORTS.storage}`,
     FUNCTIONS_EMULATOR: "true",
+    FUNCTIONS_EMULATOR_PORT: String(PORTS.functions),
   };
 
   // Command executed inside the emulator context: seed, then run tests.

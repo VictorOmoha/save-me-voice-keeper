@@ -45,7 +45,7 @@ export const useGlobalShortcuts = () => {
         ctrl: true,
         description: 'Focus search',
         action: () => {
-          const searchInput = document.querySelector<HTMLInputElement>('[data-search-input]');
+          const searchInput = Array.from(document.querySelectorAll<HTMLInputElement>('[data-search-input]')).find(input => input.getClientRects().length);
           if (searchInput) {
             searchInput.focus();
           }
@@ -60,6 +60,7 @@ export const useGlobalShortcuts = () => {
         action: () => {
           const voiceBtn = document.querySelector<HTMLButtonElement>('[data-voice-toggle]');
           if (voiceBtn) voiceBtn.click();
+          else navigate("/voice-capture");
         },
         category: 'Voice',
       },

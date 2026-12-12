@@ -40,7 +40,17 @@ test('exports original bytes and owned records, locks access, and deletes only t
     await assertFails(getBytes(ref(client.storage(`gs://${bucket.name}`),path)));
     await assertFails(setDoc(doc(client.firestore(),'entries','late-write'),{user_id:uid}));
     await assertFails(uploadBytes(ref(client.storage(`gs://${bucket.name}`),`documents/${uid}/late/note.txt`),original,{contentType:'text/plain'}));
-    await purgeAccount(uid);
+    // Exercise the compiled onCreate worker, then simulate the scheduled final pass.
+    // An immediate manual purge can race a worker that already holds the lease.
+    if (process.env.FUNCTIONS_EMULATOR === 'true') {
+      await vi.waitFor(async () => {
+        const job = (await db.collection('account_deletions').doc(uid).get()).data();
+        expect(job?.leaseUntil).toBe(0);
+        expect(job?.nextAttemptAt).toBe(job?.finalizeAfter);
+      }, {timeout: 30_000, interval: 200});
+    } else {
+      await purgeAccount(uid);
+    }
     expect((await admin.auth().getUser(uid)).disabled).toBe(true);
     expect((await db.collection('account_deletions').doc(uid).get()).data()?.status).toBe('pending');
     // Simulate an in-flight trusted write and the final scheduled pass.

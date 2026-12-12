@@ -18,13 +18,14 @@ That path is implemented in this repo. Whether live Stripe actually charges a ca
 
 - React 18 + TypeScript + Vite
 - shadcn/ui + Tailwind CSS
-- React Router v6 **BrowserRouter** (old `/#/dashboard` links are rewritten on load)
+- React Router v7 **BrowserRouter** (old `/#/dashboard` links are rewritten on load)
 - Firebase Auth + Firestore + Storage clients
 
 ### Backend
 
 - **Auth & DB**: Firebase Auth + Cloud Firestore (`saveme-f5af0`)
 - **Server logic**: Firebase Cloud Functions in `functions/`
+- **Quick note** uses `saveWebNote` for authenticated web users. Deploy the function before releasing the web client. Unsubmitted drafts stay in tab memory and collection suggestions run locally. The browser extension continues to use `quickSave`.
 - **Payments**: `createCheckout`, `customerPortal`, `stripeWebhook`
 - **Voice**: `voiceAgent`, plus audio / intelligence / shared-memory functions
 - **Firebase only**: Auth, Firestore, Functions, Storage, and Hosting. Do not add another backend client.

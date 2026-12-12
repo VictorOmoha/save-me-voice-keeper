@@ -8,6 +8,7 @@ export const useDashboard = () => {
     savedEntries,
     allSavedEntries,
     isLoading,
+    loadError,
     isSaving,
     saveEntry: baseSaveEntry,
     deleteEntry: baseDeleteEntry,
@@ -28,9 +29,10 @@ export const useDashboard = () => {
       setEditingEntry(null);
       setFillingEntry(null);
       setTemplateEntry(null);
-    } catch (error) {
-      console.error('Error saving entry:', error);
-      toast.error('Failed to save entry');
+      return true;
+    } catch {
+      // The persistence hook reports the error. Leave the editor mounted.
+      return false;
     }
   }, [baseSaveEntry, editingEntry, fillingEntry]);
 
@@ -97,6 +99,7 @@ export const useDashboard = () => {
     savedEntries,
     allSavedEntries,
     isLoading,
+    loadError,
     isSaving,
     searchQuery,
     setSearchQuery,

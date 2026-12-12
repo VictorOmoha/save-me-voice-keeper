@@ -1,5 +1,8 @@
 const ALLOWED_POST_AUTH_PATHS = [
   "/dashboard",
+  "/agent",
+  "/briefing",
+  "/onboarding",
   "/all-entries",
   "/insights",
   "/settings",
@@ -26,7 +29,8 @@ const isSafeInternalDestination = (destination: string): boolean => {
   }
 
   if (parsed.origin !== "https://saveme.space") return false;
-  return ALLOWED_POST_AUTH_PATHS.includes(parsed.pathname);
+  return ALLOWED_POST_AUTH_PATHS.includes(parsed.pathname) ||
+    /^\/(all-entries|category)\/[^/]+$/.test(parsed.pathname);
 };
 
 export const resolvePostAuthDestination = ({

@@ -84,6 +84,8 @@ export const useIntelligentSearch = ({
     return () => clearTimeout(timer);
   }, [user]);
 
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
+
   // Generate suggestions with debouncing
   const generateSuggestions = useCallback(async (query: string) => {
     if (debounceRef.current) {
@@ -107,7 +109,7 @@ export const useIntelligentSearch = ({
         // Track search if query is meaningful
         if (query.trim().length >= 2 && user) {
           const responseTime = Date.now() - (searchStartTime.current || Date.now());
-          await searchAnalyticsService.trackSearch({
+          void searchAnalyticsService.trackSearch({
             query: query.trim(),
             resultsCount: newSuggestions.length,
             searchType: 'text',
@@ -126,13 +128,17 @@ export const useIntelligentSearch = ({
   // Handle search query changes
   const handleSearchChange = useCallback((query: string) => {
     setSearchQuery(query);
+    setSelectedIndex(-1);
+    setSuggestions([]);
     generateSuggestions(query);
     onSearchChange?.(query);
   }, [generateSuggestions, onSearchChange]);
 
   // Handle suggestion selection
   const handleSuggestionSelect = useCallback(async (suggestion: SearchSuggestion) => {
-    setSearchQuery(suggestion.completionText || suggestion.title);
+    const next = suggestion.type === "category" ? suggestion.matchText : suggestion.completionText || suggestion.title;
+    setSearchQuery(next);
+    onSearchChange?.(next);
     setSuggestions([]);
     setSelectedIndex(-1);
 
@@ -151,7 +157,7 @@ export const useIntelligentSearch = ({
     setRecentSearches(newRecent);
 
     onSuggestionSelect?.(suggestion);
-  }, [searchQuery, suggestions.length, recentSearches, onSuggestionSelect, user]);
+  }, [searchQuery, suggestions.length, recentSearches, onSearchChange, onSuggestionSelect, user]);
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -181,6 +187,7 @@ export const useIntelligentSearch = ({
 
   // Clear suggestions
   const clearSuggestions = useCallback(() => {
+    clearTimeout(debounceRef.current);
     setSuggestions([]);
     setSelectedIndex(-1);
   }, []);

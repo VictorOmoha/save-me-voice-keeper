@@ -27,6 +27,7 @@ vi.mock('@/contexts/AuthContext', () => ({
 vi.mock('@/hooks/useDashboard', () => ({
   useDashboard: () => ({
     savedEntries: [],
+    allSavedEntries: [],
     searchQuery: '',
     setSearchQuery: vi.fn(),
     saveEntry: vi.fn(),
@@ -75,7 +76,7 @@ describe('VoiceCapture page', () => {
   beforeEach(() => {
     cleanup();
     navigateMock.mockReset();
-    sendTextMock.mockReset();
+    sendTextMock.mockReset().mockResolvedValue(true);
     startListeningMock.mockReset();
     stopListeningMock.mockReset();
     for (const key of Object.keys(voiceOverrides)) delete voiceOverrides[key];
@@ -144,5 +145,15 @@ describe('VoiceCapture page', () => {
     const rec = screen.getByText(/LIVE/);
     expect(rec.textContent).toContain('0:00');
     expect(screen.getByLabelText('End voice session')).toBeTruthy();
+  });
+
+  it('restores a message that never reached Nova without starting the microphone', async () => {
+    sendTextMock.mockResolvedValueOnce(false);
+    renderPage();
+    const input = screen.getByLabelText("Type a message to Nova");
+    fireEvent.change(input, {target: {value: "Find my note"}});
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByDisplayValue("Find my note")).toBeTruthy();
+    expect(startListeningMock).not.toHaveBeenCalled();
   });
 });

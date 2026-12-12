@@ -29,6 +29,8 @@ class SearchIntelligence {
     if (a.length === 0) return b.length;
     if (b.length === 0) return a.length;
 
+    // Compare words only. An unbroken URL or imported document can be enormous.
+    if (a.length > 64 || b.length > 64) return Math.max(a.length, b.length);
     const matrix = [];
 
     for (let i = 0; i <= b.length; i++) {
@@ -58,7 +60,7 @@ class SearchIntelligence {
 
   private calculateSemanticScore(searchTerm: string, text: string): number {
     const searchWords = searchTerm.toLowerCase().split(/\s+/);
-    const textWords = text.toLowerCase().split(/\s+/);
+    const textWords = text.toLowerCase().split(/\s+/).filter(Boolean);
     
     let totalScore = 0;
     let matches = 0;
@@ -148,7 +150,7 @@ class SearchIntelligence {
         ];
 
         checkWords.forEach(checkWord => {
-          if (checkWord.length > 2) {
+          if (checkWord.length > 2 && Math.abs(checkWord.length - word.length) <= 2 && bestDistance > 0) {
             const distance = this.levenshteinDistance(word, checkWord);
             if (distance < bestDistance && distance <= 2) {
               bestDistance = distance;
@@ -197,13 +199,14 @@ class SearchIntelligence {
       return suggestions.slice(0, options.maxSuggestions);
     }
 
-    // Spell correction
-    const correctedQuery = options.enableSpellCorrection 
+    // Keep literal, multi-field matches even when a different word is close.
+    const exact = entries.some(entry => entryMatchesQuery(entry, queryLower));
+    const correctedQuery = !exact && options.enableSpellCorrection && queryLower.length <= 100
       ? this.correctSpelling(queryLower, entries)
       : queryLower;
 
     // Auto-completions
-    if (options.enableAutoComplete) {
+    if (options.enableAutoComplete && queryLower.length <= 100) {
       const completions = this.generateAutoCompletions(correctedQuery, entries);
       suggestions.push(...completions);
     }
@@ -214,7 +217,7 @@ class SearchIntelligence {
       let matchText = '';
 
       // Title matching
-      const titleScore = options.enableSemanticSearch 
+      const titleScore = options.enableSemanticSearch && correctedQuery.length <= 100
         ? this.calculateSemanticScore(correctedQuery, entry.title)
         : (entry.title.toLowerCase().includes(correctedQuery) ? 0.8 : 0);
 
@@ -226,7 +229,7 @@ class SearchIntelligence {
       // Field matching
       Object.entries(entry.fields).forEach(([key, value]) => {
         const valueStr = String(value);
-        const fieldScore = options.enableSemanticSearch
+        const fieldScore = options.enableSemanticSearch && correctedQuery.length <= 100
           ? this.calculateSemanticScore(correctedQuery, valueStr)
           : (valueStr.toLowerCase().includes(correctedQuery) ? 0.7 : 0);
 
@@ -268,9 +271,9 @@ class SearchIntelligence {
     });
 
     // Category suggestions (simplified)
-    const categories = ['notes', 'tasks', 'ideas', 'documents', 'contacts'];
+    const categories = Array.from(new Set(entries.map(entry => entry.category || "Personal")));
     categories.forEach(category => {
-      if (category.includes(correctedQuery)) {
+      if (category.toLowerCase().includes(correctedQuery)) {
         suggestions.push({
           id: `category-${category}`,
           title: `Search in ${category}`,

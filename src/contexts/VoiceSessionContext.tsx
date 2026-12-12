@@ -71,7 +71,7 @@ const VoiceSessionOwner = ({children}: {children: React.ReactNode}) => {
       else window.dispatchEvent(new CustomEvent("nova:close"));
     },
     onScrollPage: (direction) => {
-      const target = document.querySelector("main") || document.documentElement;
+      const target = document.scrollingElement || document.documentElement;
       if (direction === "top" || direction === "bottom") target.scrollTo({top: direction === "top" ? 0 : target.scrollHeight, behavior: "smooth"});
       else target.scrollBy({top: window.innerHeight * (direction === "up" ? -0.8 : 0.8), behavior: "smooth"});
     },

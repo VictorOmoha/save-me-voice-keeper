@@ -1,4 +1,5 @@
 import * as admin from "firebase-admin";
+import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import * as functions from "firebase-functions";
 import {createHash} from "crypto";
 import {AuthenticatedUser} from "./auth";
@@ -79,8 +80,8 @@ export class FirestoreAtomicCounterStore implements AtomicCounterStore {
         count,
         expires_at_ms: expiresAtMs,
         // Configure a Firestore TTL policy on this field before production rollout.
-        expires_at: admin.firestore.Timestamp.fromMillis(expiresAtMs),
-        updated_at: admin.firestore.FieldValue.serverTimestamp(),
+        expires_at: Timestamp.fromMillis(expiresAtMs),
+        updated_at: FieldValue.serverTimestamp(),
       });
       return {count, expiresAtMs};
     });

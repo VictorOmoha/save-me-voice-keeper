@@ -126,7 +126,7 @@ describe('Reminder scheduler and delivery', () => {
   });
   it('skips accounts queued for deletion after the reminder was enqueued', async () => {
     await seedReminder(); await enableDelivery(); await queueDueReminders(db, now);
-    await db.collection('account_deletions').doc('reminder-alice').set({status: 'pending'});
+    await db.collection('account_deletions').doc('reminder-alice').set({status: 'pending', leaseUntil: Date.now() + 60_000});
     await deliver();
     expect(sendEmail).not.toHaveBeenCalled(); expect(sendPush).not.toHaveBeenCalled();
     expect((await job()).status).toBe('complete');

@@ -32,8 +32,8 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {await env?.cleanup(); await Promise.all(admin.apps.map(app => app?.delete()));});
-async function create(options: Record<string, unknown> = {}) {
-  const id = await createRun(db, uid, {goal: 'Save a weekly plan', writeMode: 'auto', requestId: randomUUID(), ...options});
+async function create(options: Record<string, unknown> = {}, owner = uid) {
+  const id = await createRun(db, owner, {goal: 'Save a weekly plan', writeMode: 'auto', requestId: randomUUID(), ...options});
   return db.collection('nova_agent_runs').doc(id);
 }
 const data = async (ref: admin.firestore.DocumentReference) => (await ref.get()).data() as AgentRun;
@@ -125,14 +125,16 @@ it('rejects an unsupported completion and continues to seek input', async () => 
   expect((await data(ref)).steps[0].tool).toBe('verification');
 });
 it('does not claim future work or access a deleting account', async () => {
-  const ref = await create();
+  // The deletion trigger runs asynchronously. Never disable the other tests' Auth user.
+  const closing = randomUUID();
+  const ref = await create({}, closing);
   await ref.update({next_run_at: stamp(Date.now() + 3600000)});
   expect(await claimRun(ref)).toBeNull();
   await ref.update({next_run_at: stamp()});
   const claim = await claimRun(ref);
-  await db.collection('account_deletions').doc(uid).set({status: 'pending'});
+  await db.collection('account_deletions').doc(closing).set({status: 'pending', leaseUntil: Date.now() + 60_000});
   expect(await checkpoint(ref, claim!.lease, () => ({result: 'Should never commit'}))).toBeNull();
-  await expect(create()).rejects.toThrow('deletion');
+  await expect(create({}, closing)).rejects.toThrow('deletion');
 });
 it('bounds requests, deduplicates retries, and serializes the three-open-goal cap', async () => {
   const requestId = randomUUID();
@@ -153,6 +155,7 @@ it('enforces entry admission, disabled web access, and model-work limits', async
   await runAgent(ref);
   expect((await db.collection('entries').get()).empty).toBe(true);
   expect(runnerDependencies.research).not.toHaveBeenCalled();
+  expect((await data(ref)).steps.map(step => step.tool)).toEqual(['save_note', 'web_research']);
   await ref.update({calls: 32});
   await runAgent(ref);
   expect((await data(ref)).status).toBe('failed');

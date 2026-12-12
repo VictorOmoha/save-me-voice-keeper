@@ -83,11 +83,13 @@ export const resolvePlan = (
 
 export const readUserEntitlements = async (
   uid: string,
-  db: admin.firestore.Firestore = admin.firestore()
+  db: admin.firestore.Firestore = admin.firestore(),
+  transaction?: admin.firestore.Transaction
 ): Promise<PlanEntitlements> => {
   // Entitlements must come from a server-owned document. `users/{uid}` remains
   // client-writable profile data and is never authoritative for paid access.
-  const snapshot = await db.collection("billing_entitlements").doc(uid).get();
+  const ref = db.collection("billing_entitlements").doc(uid);
+  const snapshot = transaction ? await transaction.get(ref) : await ref.get();
   const data = snapshot.exists ? snapshot.data() : undefined;
   return resolvePlan(data?.plan, snapshot.exists, data?.entitled);
 };

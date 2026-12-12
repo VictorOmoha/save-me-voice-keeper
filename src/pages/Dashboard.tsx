@@ -54,12 +54,13 @@ export default function Dashboard() {
     entry: null,
     onConfirm: () => {}
   });
-  const [memoryNudge, setMemoryNudge] = useState<{ title: string; category: string; savedAt: string; nextPrompt: string } | null>(null);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
   const {
     savedEntries,
     allSavedEntries,
     isLoading: entriesLoading,
+    loadError,
     isSaving,
     searchQuery,
     setSearchQuery,
@@ -94,26 +95,13 @@ export default function Dashboard() {
       trackActivationEvent('dashboard_viewed_after_save');
     }
 
-    try {
-      const raw = localStorage.getItem('saveme_last_brain_dump_saved');
-      if (!raw) return;
-
-      const parsed = JSON.parse(raw) as { title?: string; category?: string; savedAt?: string; nextPrompt?: string };
-      if (!parsed.savedAt) return;
-
-      const ageMs = Date.now() - new Date(parsed.savedAt).getTime();
-      if (ageMs > 1000 * 60 * 60 * 24 * 7) return;
-
-      setMemoryNudge({
-        title: parsed.title || 'your last brain dump',
-        category: parsed.category || 'Personal',
-        savedAt: parsed.savedAt,
-        nextPrompt: parsed.nextPrompt || 'What changed since the last thing you saved?',
-      });
-    } catch (error) {
-      console.debug('Could not load memory nudge:', error);
-    }
+    // Discard the legacy unscoped copy, which could belong to another account.
+    try { localStorage.removeItem('saveme_last_brain_dump_saved'); } catch { /* storage unavailable */ }
   }, [searchParams]);
+
+  const memoryNudge = !nudgeDismissed && !entriesLoading && !searchQuery && allSavedEntries.find(entry =>
+    entry.fields.source === 'brain_dump' && Date.now() - entry.createdAt.getTime() < 7 * 86400000
+  );
 
   useEffect(() => {
     const requestedCategory = searchParams.get('category');
@@ -164,7 +152,7 @@ export default function Dashboard() {
   };
 
   const handleViewAllEntries = () => {
-    navigate('/all-entries');
+    navigate(searchQuery.trim() ? '/all-entries?q=' + encodeURIComponent(searchQuery.trim()) : '/all-entries');
   };
 
   const handleContinueMemory = () => {
@@ -174,7 +162,7 @@ export default function Dashboard() {
 
   const dismissMemoryNudge = () => {
     trackActivationEvent('brain_dump_repeat_dismissed', { source: 'dashboard_nudge' });
-    setMemoryNudge(null);
+    setNudgeDismissed(true);
   };
 
   const handleCreateDocument = () => {
@@ -182,10 +170,9 @@ export default function Dashboard() {
     setShowDocumentCreator(true);
   };
 
-  const handleDocumentSave = (entry: Omit<SavedEntry, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const handleDocumentSave = async (entry: Omit<SavedEntry, 'id' | 'createdAt' | 'updatedAt'>) => {
     console.log('📄 Dashboard: Document save triggered');
-    saveEntry(entry);
-    setShowDocumentCreator(false);
+    if (await saveEntry(entry)) setShowDocumentCreator(false);
   };
 
   const handleDocumentCancel = () => {
@@ -312,9 +299,9 @@ export default function Dashboard() {
               <section className="mx-4 mt-4 rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mx-6 md:mt-6">
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div>
-                    <p className="text-sm font-semibold text-foreground">Continue building your memory layer</p>
+                    <p className="text-sm font-semibold text-foreground">Continue your recent brain dump</p>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Last saved: <span className="font-medium text-foreground">{memoryNudge.title}</span> in {memoryNudge.category}. {memoryNudge.nextPrompt}
+                      <span className="font-medium text-foreground">{memoryNudge.title}</span> in {memoryNudge.category}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -330,6 +317,9 @@ export default function Dashboard() {
             )}
             <DashboardMainContent
               isLoading={entriesLoading}
+              loadError={loadError}
+              onRetry={refreshEntries}
+              userTier={user?.subscriptionTier}
               userName={userName}
               savedEntries={savedEntries}
               allEntries={allSavedEntries}

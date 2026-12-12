@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import {FieldPath, FieldValue} from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {randomUUID} from 'crypto';
 import {Readable} from 'stream';
@@ -27,7 +28,7 @@ async function* ownedDocuments(uid: string, name: string, owner: string): AsyncG
   }
   let cursor: admin.firestore.DocumentSnapshot | undefined;
   for (;;) {
-    let query = collection.where(owner, '==', uid).orderBy(admin.firestore.FieldPath.documentId()).limit(200);
+    let query = collection.where(owner, '==', uid).orderBy(FieldPath.documentId()).limit(200);
     if (cursor) query = query.startAfter(cursor);
     const page = await query.get();
     if (page.empty) return;
@@ -167,7 +168,7 @@ export async function purgeAccount(uid: string): Promise<void> {
     // A second sweep after the longest function deadline removes writes already in flight.
     if (Date.now() < job.finalizeAfter) {await ref.update({leaseUntil:0,nextAttemptAt:job.finalizeAfter}); return;}
     await removeAuth(uid,true);
-    await ref.update({status:'completed',completedAt:Date.now(),leaseUntil:0,nextAttemptAt:admin.firestore.FieldValue.delete()});
+    await ref.update({status:'completed',completedAt:Date.now(),leaseUntil:0,nextAttemptAt:FieldValue.delete()});
   } catch (error) {
     await ref.update({leaseUntil:0,lastAttemptAt:Date.now(),nextAttemptAt:Date.now()+5*60_000});
     console.error('Account cleanup requires retry',{receiptId:job.receiptId,error:error instanceof Error ? error.name : 'unknown'});

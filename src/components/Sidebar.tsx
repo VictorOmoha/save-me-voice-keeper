@@ -38,7 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({savedEntriesCount, onAddEntry, 
   const displayName = user?.displayName || user?.email?.split("@")[0] || "You";
 
   return (
-    <aside className={`flex w-full md:w-[232px] flex-col border-r border-border/60 bg-card/40 ${isMobileOpen ? "h-full" : "sticky top-0 h-dvh"}`} aria-label="Workspace sidebar">
+    <aside className={`workspace-sidebar flex w-full md:w-[232px] flex-col border-r border-border/60 bg-card/40 ${isMobileOpen ? "h-full" : "sticky top-0 h-dvh"}`} aria-label="Workspace sidebar">
       <Link to="/dashboard" onClick={onMobileClose} className="flex h-[76px] shrink-0 items-center gap-3 px-6" aria-label="SaveMe dashboard">
         <img src="/logo.png" alt="" className="h-8 w-8 object-contain" />
         <span className="text-lg font-bold tracking-tight">SaveMe<span className="text-primary">.</span></span>

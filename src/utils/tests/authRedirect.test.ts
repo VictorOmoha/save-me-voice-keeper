@@ -18,4 +18,11 @@ describe("resolvePostAuthDestination", () => {
     expect(resolvePostAuthDestination({ requestedPlan: "premium" })).toBe("/subscription?plan=premium");
     expect(resolvePostAuthDestination({ requestedPlan: "enterprise" })).toBe("/dashboard");
   });
+
+  it("resumes an entry, collection or workspace tool after sign-in", () => {
+    for (const next of ["/all-entries/abc123", "/category/Finance", "/briefing", "/agent", "/onboarding"]) {
+      expect(resolvePostAuthDestination({next})).toBe(next);
+    }
+    expect(resolvePostAuthDestination({next: "/all-entries/abc/extra"})).toBe("/dashboard");
+  });
 });

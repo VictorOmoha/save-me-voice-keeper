@@ -1,3 +1,4 @@
+import {getCloudFunctionUrl} from "@/utils/cloudFunctions";
 import {WorkspacePage, WorkspacePageHeader} from '@/components/workspace/WorkspacePage';
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +42,7 @@ const getConfidenceBadgeColor = (confidence: number): 'default' | 'secondary' | 
 };
 
 const BrainDumpPage: React.FC = () => {
-  const { saveEntry } = useSavedEntries();
+  const { saveEntry, isSaving } = useSavedEntries();
   const { isSupported, isListening, isProcessingVoice, transcript, novaResponseText, savedEntry: novaSavedEntry, voiceError, continuous, setContinuous, start, stop, reset } = useBrainDumpCapture();
   const navigate = useNavigate();
   
@@ -283,8 +284,7 @@ const BrainDumpPage: React.FC = () => {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error("Not authenticated");
 
-      const cloudFunctionsUrl = import.meta.env.VITE_CLOUD_FUNCTIONS_URL;
-      const res = await fetch(`${cloudFunctionsUrl}/enhanceBrainDump`, {
+      const res = await fetch(getCloudFunctionUrl("enhanceBrainDump"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -375,17 +375,6 @@ const BrainDumpPage: React.FC = () => {
       }
       const savedTitle = title || `Brain Dump - ${new Date().toLocaleString()}`;
       setJustSaved({ title: savedTitle, category });
-      try {
-        localStorage.setItem("saveme_last_brain_dump_saved", JSON.stringify({
-          title: savedTitle,
-          category,
-          savedAt: new Date().toISOString(),
-          nextPrompt: "What changed since the last thing you saved? Dump the update before it slips away.",
-        }));
-      } catch (error) {
-        console.debug("Could not persist repeat prompt:", error);
-      }
-      toast.success("Nova saved this to your vault");
       setRawText("");
       setTitle("");
       setSummary("");
@@ -420,36 +409,34 @@ const BrainDumpPage: React.FC = () => {
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
 
+  // Wait for the new structure/category to render before saving a voice command.
+  const [saveRequested, setSaveRequested] = useState(false);
   useEffect(() => {
-    const onProcess = () => {
-      handleProcess();
-    };
-    const onSave = (e: Event) => {
-      const ce = e as CustomEvent<{ category?: string }>;
-      const desired = ce.detail?.category as string | undefined;
-      if (desired) {
-        const norm = normalizeCategory(desired);
-        if (norm) setCategory(norm);
-      }
-      const doSave = () => { void handleSave(); };
+    if (!saveRequested) return;
+    setSaveRequested(false);
+    if (!isSaving) void handleSave();
+  });
+  useEffect(() => {
+    const onProcess = () => { handleProcess(); };
+    const onSave = (event: Event) => {
+      if (isSaving) return;
       if (!hasCapturedContent) {
         toast.info("Speak or paste some text first");
         return;
       }
-      if (!hasStructured) {
-        handleProcess();
-        setTimeout(doSave, 150);
-      } else {
-        doSave();
-      }
+      if (!hasStructured) handleProcess();
+      const desired = (event as CustomEvent<{category?: string}>).detail?.category;
+      const normalized = desired && normalizeCategory(desired);
+      if (normalized) setCategory(normalized);
+      setSaveRequested(true);
     };
-    window.addEventListener('brain-dump:process', onProcess as EventListener);
-    window.addEventListener('brain-dump:save', onSave as EventListener);
+    window.addEventListener('brain-dump:process', onProcess);
+    window.addEventListener('brain-dump:save', onSave);
     return () => {
-      window.removeEventListener('brain-dump:process', onProcess as EventListener);
-      window.removeEventListener('brain-dump:save', onSave as EventListener);
+      window.removeEventListener('brain-dump:process', onProcess);
+      window.removeEventListener('brain-dump:save', onSave);
     };
-  }, [hasStructured]);
+  });
 
   return (
     <WorkspacePage>
@@ -833,11 +820,11 @@ const BrainDumpPage: React.FC = () => {
                         <div className="pt-2 space-y-3">
                           <Button
                             onClick={handleSave}
-                            disabled={!canSaveStructuredCapture}
+                            disabled={!canSaveStructuredCapture || isSaving}
                             aria-label="Save structured entry"
                             className="w-full"
                           >
-                            Save to my memory vault
+                            {isSaving ? "Saving…" : "Save to my memory vault"}
                           </Button>
                           <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
                             <p className="font-medium text-foreground mb-1">What happens after you save?</p>

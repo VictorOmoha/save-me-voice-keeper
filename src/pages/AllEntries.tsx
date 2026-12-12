@@ -18,6 +18,7 @@ export default function AllEntries() {
     allSavedEntries,
     isLoading, 
     isSaving,
+    loadError,
     searchQuery, 
     setSearchQuery, 
     saveEntry, 
@@ -163,15 +164,9 @@ export default function AllEntries() {
       }
     };
 
-    const handleEntriesChanged = () => {
-      refreshEntries();
-    };
-
     window.addEventListener('nova:close', handleNovaClose);
-    window.addEventListener('nova:entries-changed', handleEntriesChanged);
     return () => {
       window.removeEventListener('nova:close', handleNovaClose);
-      window.removeEventListener('nova:entries-changed', handleEntriesChanged);
     };
   }, [showAddEntry, selectedEntryDialog.isOpen, documentViewerState.isOpen, documentEditorState.isOpen, handleCancelEdit, refreshEntries]);
 
@@ -240,7 +235,8 @@ export default function AllEntries() {
         </div>
       )}
 
-      {!showAddEntry && <EntriesTable
+      {loadError && <p role="alert" className="my-4 text-sm">Couldn’t load your memories. <button type="button" className="capture-secondary" onClick={refreshEntries}>Try again</button></p>}
+      {!showAddEntry && !loadError && <EntriesTable
         searchQuery={searchQuery}
         onClearSearch={() => setSearchQuery('')}
         entries={filteredEntries}

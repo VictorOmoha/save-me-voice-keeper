@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { SavedEntry } from "@/types/dashboard";
-import { Search, Clock, TrendingUp, FileText, Hash, Grid, Zap, Sparkles } from "lucide-react";
+import { Search, Clock, TrendingUp, FileText, Hash, Grid, Zap, X } from "lucide-react";
 import { useIntelligentSearch } from "@/hooks/useIntelligentSearch";
 import { SearchSuggestion } from "@/utils/searchIntelligence";
 import { searchAnalyticsService } from "@/services/searchAnalytics";
@@ -12,6 +12,7 @@ interface SmartSearchProps {
   entries: SavedEntry[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
+  onSubmitQuery?: (query: string) => void;
   onSuggestionSelect?: (suggestion: SearchSuggestion) => void;
   onEntrySelect?: (entry: SavedEntry) => void;
   placeholder?: string;
@@ -22,6 +23,7 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
   entries,
   searchQuery,
   onSearchChange,
+  onSubmitQuery,
   onSuggestionSelect,
   onEntrySelect,
   placeholder = "🔍 Search with AI intelligence...",
@@ -29,6 +31,7 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
 }) => {
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
+  const listId = React.useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
 
@@ -36,9 +39,8 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
     suggestions,
     isLoading,
     selectedIndex,
-    recentSearches,
-    popularSearches,
-    searchPreferences,
+    clearSuggestions,
+    searchQuery: suggestionQuery,
     handleSearchChange,
     handleSuggestionSelect,
     handleKeyDown,
@@ -49,58 +51,52 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
     debounceMs: 200
   });
 
+  const expanded = isOpen && searchQuery === suggestionQuery && suggestions.length > 0;
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (suggestionsRef.current && !suggestionsRef.current.contains(event.target as Node) &&
-          inputRef.current && !inputRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    if (expanded && selectedIndex >= 0) {
+      suggestionsRef.current?.children[selectedIndex]?.scrollIntoView?.({block: "nearest"});
+    }
+  }, [expanded, selectedIndex]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setIsOpen(true);
     handleSearchChange(e.target.value);
   };
 
+  const close = () => {
+    setIsOpen(false);
+    clearSuggestions();
+  };
+
   const onSuggestionClick = (suggestion: SearchSuggestion) => {
-    // If it's an entry suggestion and we have an entry select handler, open the entry
+    close();
     if (suggestion.type === 'entry' && onEntrySelect && suggestion.entryId) {
       const entry = entries.find(e => e.id === suggestion.entryId);
       if (entry) {
-        // Track the entry opening
-        searchAnalyticsService.trackEntryOpened(entry.id, searchQuery, user);
+        void searchAnalyticsService.trackEntryOpened(entry.id, searchQuery, user);
         onEntrySelect(entry);
-        setIsOpen(false);
         return;
       }
     }
-    
-    // Otherwise, handle as normal suggestion
-    handleSuggestionSelect(suggestion);
-    setIsOpen(false);
+    void handleSuggestionSelect(suggestion);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!isOpen || suggestions.length === 0) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        setIsOpen(true);
-      }
-      return;
-    }
-    
-    // Handle Enter key for entry selection
-    if (e.key === 'Enter' && selectedIndex >= 0 && selectedIndex < suggestions.length) {
-      const selectedSuggestion = suggestions[selectedIndex];
-      onSuggestionClick(selectedSuggestion);
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (!expanded) handleSearchChange("");
+      close();
+    } else if (e.key === "Enter") {
       e.preventDefault();
-      return;
-    }
-    
-    handleKeyDown(e);
-    if (e.key === 'Escape') {
-      setIsOpen(false);
+      if (expanded && suggestions[selectedIndex]) onSuggestionClick(suggestions[selectedIndex]);
+      else {
+        close();
+        if (searchQuery.trim()) onSubmitQuery?.(searchQuery.trim());
+      }
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      setIsOpen(true);
+      handleKeyDown(e);
     }
   };
 
@@ -123,7 +119,7 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
     return (
       <span>
         {parts.map((part, index) =>
-          regex.test(part) ? (
+          index % 2 === 1 ? (
             <mark key={index} className="bg-primary/20 text-primary font-medium">
               {part}
             </mark>
@@ -141,33 +137,44 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
           ref={inputRef}
           type="text"
           aria-label="Search memories"
+          data-search-input
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={expanded ? listId : undefined}
+          aria-activedescendant={expanded && selectedIndex >= 0 ? listId + "-" + selectedIndex : undefined}
           placeholder={placeholder}
           value={searchQuery}
           onChange={handleInputChange}
           onKeyDown={onKeyDown}
           onFocus={() => setIsOpen(true)}
-          onBlur={() => setTimeout(() => setIsOpen(false), 150)}
+          onBlur={() => setIsOpen(false)}
           className="pl-10 pr-12 py-2 w-full transition-all duration-300 ease-in-out focus:ring-2 focus:ring-primary/20"
           autoComplete="off"
         />
-        {searchPreferences.enableSemanticSearch && (
-          <Sparkles className="absolute right-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-primary/60" />
+        {searchQuery && (
+          <button type="button" aria-label="Clear search text" className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-xl text-muted-foreground hover:text-foreground"
+            onClick={() => {handleSearchChange(""); close(); inputRef.current?.focus();}}>
+            <X className="h-4 w-4" />
+          </button>
         )}
         {isLoading && (
-          <div className="absolute right-8 top-1/2 transform -translate-y-1/2">
+          <div className="absolute right-11 top-1/2 transform -translate-y-1/2">
             <div className="w-3 h-3 border border-primary border-t-transparent rounded-full animate-spin" />
           </div>
         )}
       </div>
 
-      {isOpen && suggestions.length > 0 && (
+      {expanded && (
         <div 
-          ref={suggestionsRef}
+          ref={suggestionsRef} id={listId} role="listbox" aria-label="Search suggestions"
           className="absolute top-full left-0 right-0 mt-1 bg-background/95 backdrop-blur-sm border border-border rounded-md shadow-xl max-h-80 overflow-y-auto z-50"
         >
           {suggestions.map((suggestion, index) => (
             <div
               key={suggestion.id}
+              role="option" id={listId + "-" + index} aria-selected={selectedIndex === index}
+              onMouseDown={event => event.preventDefault()}
               className={`px-3 py-2 cursor-pointer transition-all duration-200 hover:bg-accent/50 hover:text-accent-foreground ${
                 index === selectedIndex ? 'bg-accent text-accent-foreground' : ''
               }`}
@@ -187,17 +194,7 @@ export const SmartSearch: React.FC<SmartSearchProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  {suggestion.type === 'entry' && (
-                    <div className="text-xs text-primary font-medium">Entry</div>
-                  )}
-                  {suggestion.confidence > 0.8 && (
-                    <div className="w-2 h-2 bg-primary rounded-full" />
-                  )}
-                  <div className="text-xs text-muted-foreground">
-                    {Math.round(suggestion.confidence * 100)}%
-                  </div>
-                </div>
+                {suggestion.category && <span className="text-xs text-muted-foreground">{suggestion.category}</span>}
               </div>
             </div>
           ))}
@@ -218,7 +215,8 @@ export const SmartSearchWithBoundary: React.FC<SmartSearchProps> = (props) => (
           value={props.searchQuery}
           onChange={(e) => props.onSearchChange(e.target.value)}
           className="pl-10 pr-4 py-2 w-full"
-          disabled
+          data-search-input aria-label="Search memories"
+          onKeyDown={event => { if (event.key === "Enter") props.onSubmitQuery?.(props.searchQuery); }}
         />
       </div>
       <div className="text-sm text-muted-foreground mt-1">Search temporarily unavailable</div>

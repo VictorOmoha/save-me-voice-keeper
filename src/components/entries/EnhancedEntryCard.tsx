@@ -147,7 +147,7 @@ const EnhancedEntryCardComponent: React.FC<EnhancedEntryCardProps> = ({
 
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               <h3 className="font-semibold text-lg"><button type="button" onClick={() => onView?.(entry)} className="text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">{entry.title}</button></h3>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <Badge variant="secondary" className={cn("text-xs", config.color, config.bgColor)}>

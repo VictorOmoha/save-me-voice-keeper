@@ -1,338 +1,166 @@
-/**
- * QuickCaptureOverlay
- *
- * Command-palette style instant capture. Opens anywhere in the app
- * without navigating away — just press C (or Ctrl+Enter).
- *
- * Flow:
- *  1. User presses C (or shortcut) → overlay slides in
- *  2. Title auto-focused, Tab to content
- *  3. Nova predicts category live as user types (debounced, dryRun)
- *  4. Enter to save → calls quickSave API → shows confirmation
- *  5. Auto-closes after 1.5s — user is back exactly where they were
- */
+import {useEffect, useRef, useState, type FormEvent} from "react";
+import {useNavigate} from "react-router-dom";
+import {ArrowUpRight, CheckCircle2, Loader2, NotebookPen, Plus} from "lucide-react";
+import {Dialog, DialogContent, DialogDescription, DialogTitle} from "@/components/ui/dialog";
+import {useAuth} from "@/contexts/AuthContext";
+import {useKeyboardShortcuts} from "@/hooks/useKeyboardShortcutsContext";
+import {auth} from "@/lib/firebase";
+import {getCloudFunctionUrl} from "@/utils/cloudFunctions";
+import {KNOWN_CATEGORIES, matchCategory} from "@/utils/categoryMatcher";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Sparkles, X, Loader2, CheckCircle2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { auth } from "@/lib/firebase";
-import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcutsContext";
-
-const QUICK_SAVE_URL = `${import.meta.env.VITE_CLOUD_FUNCTIONS_URL}/quickSave`;
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Work: "#3b82f6",
-  Health: "#22c55e",
-  Finance: "#f59e0b",
-  Contacts: "#a78bfa",
-  Ideas: "#f472b6",
-  Books: "#fb923c",
-  Personal: "#64748b",
-  Notes: "#06b6d4",
+// VoiceSessionProvider remounts the workspace on account changes. Keep unfinished
+// notes in memory only, and never send anything while someone is typing.
+export const QuickCaptureOverlay = () => {
+  const {user} = useAuth();
+  return user ? <NoteDialog key={user.uid} uid={user.uid} /> : null;
 };
 
-type SaveState = "idle" | "predicting" | "saving" | "saved" | "error";
-
-interface Prediction {
-  category: string;
-  predicted: boolean;
-  confidence: number;
-}
-
-export const QuickCaptureOverlay: React.FC = () => {
+function NoteDialog({uid}: {uid: string}) {
+  const navigate = useNavigate();
+  const {registerShortcut, unregisterShortcut} = useKeyboardShortcuts();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [prediction, setPrediction] = useState<Prediction>({ category: "Personal", predicted: false, confidence: 0 });
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [savedCategory, setSavedCategory] = useState("");
+  const [selection, setSelection] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<{id: string; category: string} | null>(null);
+  const suggested = matchCategory(title + " " + content) || "Personal";
+  const category = selection || suggested;
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const requestId = useRef("");
+  const pending = useRef<AbortController | null>(null);
 
-  const titleRef = useRef<HTMLInputElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
-  const predictTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const { registerShortcut } = useKeyboardShortcuts();
-
-  // ── Register shortcut: C to open ─────────────────────────────────────────
   useEffect(() => {
-    registerShortcut({
-      key: "c",
-      description: "Quick Capture — save anything instantly",
-      action: () => setOpen(true),
-      category: "Actions",
-    });
-    // Also listen for Ctrl+N dispatched from useGlobalShortcuts
-    const handleCtrlN = () => setOpen(true);
-    window.addEventListener("saveme:quick-capture", handleCtrlN);
-    return () => window.removeEventListener("saveme:quick-capture", handleCtrlN);
-  }, [registerShortcut]);
-
-  // ── Focus title on open ───────────────────────────────────────────────────
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => titleRef.current?.focus(), 50);
-    } else {
-      // Reset on close
-      setTitle("");
-      setContent("");
-      setPrediction({ category: "Personal", predicted: false, confidence: 0 });
-      setSaveState("idle");
-    }
-  }, [open]);
-
-  // ── Escape / Nova close to close ──────────────────────────────────────────
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-      }
+    const show = () => {
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+      trigger.current = document.activeElement as HTMLElement | null;
+      setOpen(true);
     };
-    const handleNovaClose = () => setOpen(false);
-    window.addEventListener("keydown", handler, true);
-    window.addEventListener("nova:close", handleNovaClose);
+    const close = () => { if (!pending.current) setOpen(false); };
+    registerShortcut({key: "c", description: "Quick note", action: show, category: "Actions"});
+    window.addEventListener("saveme:quick-capture", show);
+    window.addEventListener("nova:close", close);
     return () => {
-      window.removeEventListener("keydown", handler, true);
-      window.removeEventListener("nova:close", handleNovaClose);
+      unregisterShortcut("c");
+      window.removeEventListener("saveme:quick-capture", show);
+      window.removeEventListener("nova:close", close);
+      pending.current?.abort();
     };
-  }, [open]);
+  }, [registerShortcut, unregisterShortcut]);
 
-  // ── Backdrop click to close ───────────────────────────────────────────────
-  const handleBackdropClick = useCallback((e: React.MouseEvent) => {
-    if (e.target === overlayRef.current) setOpen(false);
-  }, []);
-
-  // ── Live category prediction (debounced 500ms) ────────────────────────────
-  useEffect(() => {
-    if (!open || (!title.trim() && !content.trim())) {
-      setPrediction({ category: "Personal", predicted: false, confidence: 0 });
-      return;
-    }
-
-    if (predictTimerRef.current) clearTimeout(predictTimerRef.current);
-    setSaveState("predicting");
-
-    predictTimerRef.current = setTimeout(async () => {
-      try {
-        const token = await auth.currentUser?.getIdToken();
-        if (!token) return;
-
-        const res = await fetch(QUICK_SAVE_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ title: title.trim(), content: content.trim(), dryRun: true }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          setPrediction({
-            category: data.category || "Personal",
-            predicted: data.categoryPredicted || false,
-            confidence: data.categoryConfidence || 0,
-          });
-        }
-      } catch {
-        // Prediction failure is non-fatal
-      } finally {
-        setSaveState("idle");
-      }
-    }, 500);
-
-    return () => {
-      if (predictTimerRef.current) clearTimeout(predictTimerRef.current);
-    };
-  }, [title, content, open]);
-
-  // ── Save ──────────────────────────────────────────────────────────────────
-  const handleSave = useCallback(async () => {
-    const t = title.trim();
-    if (!t || saveState === "saving" || saveState === "saved") return;
-
-    setSaveState("saving");
-
+  function edited() {
+    requestId.current = "";
+    setError("");
+  }
+  function reset() {
+    edited();
+    setTitle("");
+    setContent("");
+    setSelection("");
+  }
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim() || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setSaving(true);
+    setError("");
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
       const token = await auth.currentUser?.getIdToken();
-      if (!token) { setSaveState("error"); return; }
-
-      const res = await fetch(QUICK_SAVE_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ title: t, content: content.trim() }),
+      if (!token || auth.currentUser?.uid !== uid) {
+        setError("Sign in again to save this note.");
+        return;
+      }
+      requestId.current ||= crypto.randomUUID();
+      const response = await fetch(getCloudFunctionUrl("saveWebNote"), {
+        method: "POST", signal: controller.signal,
+        headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
+        body: JSON.stringify({title: title.trim(), content: content.trim(), category, requestId: requestId.current}),
       });
-
-      if (!res.ok) throw new Error("Save failed");
-
-      const data = await res.json();
-      setSavedCategory(data.category || "Personal");
-      setSaveState("saved");
-
-      window.dispatchEvent(new CustomEvent('nova:entries-changed', {
-        detail: { actionType: 'save_entry', id: data.id }
-      }));
-
-      // Auto-close after showing confirmation
-      setTimeout(() => setOpen(false), 1500);
-
+      const data = await response.json();
+      if (!response.ok || data?.success !== true || typeof data.id !== "string" || !data.id) {
+        setError(data?.error?.code === "ENTRY_QUOTA_EXCEEDED" ? "Your plan’s entry limit is full. Free up space or change plans."
+          : response.status === 429 ? "Too many saves. Wait a moment, then retry."
+          : "Couldn’t confirm the save. Your draft is here. Try again.");
+        return;
+      }
+      if (auth.currentUser?.uid !== uid) return;
+      setReceipt({id: data.id, category});
+      reset();
+      window.dispatchEvent(new CustomEvent("nova:entries-changed", {detail: {actionType: "save_entry", id: data.id}}));
     } catch {
-      setSaveState("error");
-      setTimeout(() => setSaveState("idle"), 2000);
+      setError("Couldn’t confirm the save. Check your connection and retry.");
+    } finally {
+      window.clearTimeout(timeout);
+      pending.current = null;
+      setSaving(false);
     }
-  }, [title, content, saveState]);
-
-  // ── Enter to save (not inside textarea) ──────────────────────────────────
-  const handleTitleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSave();
-    }
-  }, [handleSave]);
-
-  const handleContentKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      handleSave();
-    }
-  }, [handleSave]);
-
-  if (!open) return null;
-
-  const catColor = CATEGORY_COLORS[prediction.category] || "#64748b";
-  const isBusy = saveState === "saving";
-  const isSaved = saveState === "saved";
+  }
 
   return (
-    <div
-      ref={overlayRef}
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh] px-4"
-      style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
-      onClick={handleBackdropClick}
-    >
-      <div
-        className={cn(
-          "w-full max-w-lg bg-background border rounded-2xl shadow-2xl",
-          "animate-in slide-in-from-top-4 fade-in duration-200"
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <span className="text-sm font-semibold">Quick Capture</span>
-            <kbd className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded border">C</kbd>
+    <Dialog open={open} onOpenChange={value => { if (!pending.current) setOpen(value); }}>
+      <DialogContent className="workspace-shell w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto rounded-2xl sm:rounded-2xl p-5 sm:p-6"
+        onOpenAutoFocus={event => {
+          if (input.current) {event.preventDefault(); input.current.focus();}
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          trigger.current?.focus();
+          setReceipt(null);
+        }}>
+        <DialogTitle className="flex items-center gap-2">
+          {receipt ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <NotebookPen className="h-5 w-5 text-primary" />}
+          {receipt ? "Memory saved" : "Quick note"}
+        </DialogTitle>
+        <DialogDescription role="status">
+          {receipt ? "Filed in " + receipt.category + "." : "Choose a collection or use the suggestion. Unfinished notes stay in this tab until you reload or sign out."}
+        </DialogDescription>
+        {receipt ? <div className="flex flex-wrap gap-3">
+          <button autoFocus type="button" className="capture-primary" onClick={() => {
+            setOpen(false);
+            navigate("/all-entries/" + encodeURIComponent(receipt.id));
+          }}>Open memory <ArrowUpRight className="h-4 w-4" /></button>
+          <button type="button" className="capture-secondary" onClick={() => {
+            setReceipt(null);
+            requestAnimationFrame(() => input.current?.focus());
+          }}><Plus className="h-4 w-4" />Another note</button>
+        </div> :
+        <form onSubmit={save} className="space-y-4">
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
+            <label className="block text-sm font-medium">Title
+              <input ref={input} className="capture-field" placeholder="What do you want to remember?" maxLength={200} required
+                value={title} onChange={e => {edited(); setTitle(e.target.value);}} />
+            </label>
+            <label className="block text-sm font-medium">Details (optional)
+              <textarea className="capture-field min-h-24 resize-y" rows={4} maxLength={5000} placeholder="Add a name, date or detail…"
+                value={content} onChange={e => {edited(); setContent(e.target.value);}}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }} />
+            </label>
+            <label className="block text-sm font-medium">Collection
+              <select className="capture-field" value={selection} onChange={e => {edited(); setSelection(e.target.value);}}>
+                <option value="">Suggested · {suggested}</option>
+                {KNOWN_CATEGORIES.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+          </fieldset>
+          {error && <p className="text-sm text-foreground" role="alert">{error}</p>}
+          <div className="flex justify-between gap-2">
+            <button className="capture-secondary" type="button" disabled={saving} onClick={() => {reset(); setOpen(false);}}>Discard</button>
+            <button type="submit" className="capture-primary" disabled={saving || !title.trim()}>
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}{saving ? "Saving…" : error ? "Retry save" : "Save memory"}
+            </button>
           </div>
-          <button
-            onClick={() => setOpen(false)}
-            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
-          >
-            <X className="h-3.5 w-3.5 text-muted-foreground" />
-          </button>
-        </div>
-
-        {/* Saved confirmation */}
-        {isSaved ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-            <p className="font-semibold text-sm">Saved</p>
-            <p className="text-xs text-muted-foreground">
-              Filed under <span className="font-medium" style={{ color: catColor }}>{savedCategory}</span>
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Form */}
-            <div className="p-4 space-y-3">
-              {/* Title */}
-              <input
-                ref={titleRef}
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={handleTitleKeyDown}
-                placeholder="What do you want to save?"
-                disabled={isBusy}
-                className={cn(
-                  "w-full text-base font-medium bg-transparent border-0 outline-none",
-                  "placeholder:text-muted-foreground/50",
-                  "disabled:opacity-50"
-                )}
-                maxLength={200}
-                autoComplete="off"
-              />
-
-              {/* Divider */}
-              <div className="h-px bg-border" />
-
-              {/* Content */}
-              <textarea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                onKeyDown={handleContentKeyDown}
-                placeholder="Notes, context, details... (optional)"
-                disabled={isBusy}
-                rows={3}
-                className={cn(
-                  "w-full text-sm bg-transparent border-0 outline-none resize-none",
-                  "placeholder:text-muted-foreground/40 leading-relaxed",
-                  "disabled:opacity-50"
-                )}
-              />
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center justify-between px-4 pb-4 gap-3">
-              {/* Nova category badge */}
-              <div className="flex items-center gap-2 min-w-0">
-                {saveState === "predicting" ? (
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>Predicting...</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <div
-                      className="w-2 h-2 rounded-full flex-shrink-0"
-                      style={{ background: catColor }}
-                    />
-                    <span className="text-muted-foreground truncate">{prediction.category}</span>
-                    {prediction.predicted && (
-                      <span className="text-[10px] text-primary bg-primary/10 px-1.5 py-0.5 rounded-full flex-shrink-0">
-                        Nova
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Save button */}
-              <div className="flex items-center gap-2">
-                {saveState === "error" && (
-                  <span className="text-xs text-destructive">Save failed</span>
-                )}
-                <button
-                  onClick={handleSave}
-                  disabled={!title.trim() || isBusy}
-                  className={cn(
-                    "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium",
-                    "bg-primary text-primary-foreground",
-                    "hover:bg-primary/90 transition-all",
-                    "disabled:opacity-40 disabled:cursor-not-allowed"
-                  )}
-                >
-                  {isBusy ? (
-                    <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...</>
-                  ) : (
-                    <>Save <kbd className="text-[10px] opacity-70 ml-1">↵</kbd></>
-                  )}
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+        </form>}
+      </DialogContent>
+    </Dialog>
   );
-};
-
+}
 export default QuickCaptureOverlay;

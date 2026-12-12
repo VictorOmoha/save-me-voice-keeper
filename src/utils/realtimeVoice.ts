@@ -200,18 +200,19 @@ export class RealtimeVoiceClient {
   }
 
   async sendText(text: string) {
-    if (!text.trim() || this.disposed) return;
+    if (!text.trim() || this.disposed) return false;
     const epoch = this.epoch;
     try {
       if (text.length > 20_000) throw new Error("Please keep messages under 20,000 characters.");
       await this.connect();
-      if (!this.live(epoch)) return;
+      if (!this.live(epoch)) return false;
       this.interrupt();
       this.send({type: "conversation.item.create", item: {type: "message", role: "user", content: [{type: "input_text", text}]}});
       if (!text.startsWith("__nova_greet__:")) this.turn(crypto.randomUUID(), "user", text);
       this.patch({transcript: "", responseText: "", status: "thinking", error: null});
       this.send({type: "response.create"});
-    } catch (error) { this.fail(error, epoch); }
+      return true;
+    } catch (error) { this.fail(error, epoch); return false; }
   }
 
   setContinuous(value: boolean) {

@@ -84,8 +84,8 @@ export const useVoiceAgent = (options: UseVoiceAgentOptions = {}) => {
   }, [getClient]);
   const stopListening = useCallback(() => client.current?.stop(), []);
   const sendText = useCallback(async (text: string) => {
-    if (!mounted.current) return;
-    await getClient().sendText(text);
+    if (!mounted.current) return false;
+    return getClient().sendText(text);
   }, [getClient]);
   const resetConversation = useCallback(() => client.current?.reset(), []);
   const setContinuous = useCallback((value: boolean) => {

@@ -26,6 +26,8 @@ export {
   stripeWebhook,
 } from "./billing/functions";
 
+export {saveWebNote} from "./quickSave/webNote";
+
 export {
   quickSave,
 } from "./quickSave/functions";

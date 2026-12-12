@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from "react";
-import {useLocation, useNavigate} from 'react-router-dom';
+import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import { SavedEntry } from "@/types/dashboard";
 import { SearchHeader } from "../SearchHeader";
 import { Sidebar, MobileSidebar } from "../Sidebar";
@@ -44,11 +44,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const {pathname} = useLocation();
+  const {categoryName} = useParams();
   useEffect(() => {
     const names: Record<string, string> = {'/dashboard': 'Dashboard', '/all-entries': 'All entries', '/brain-dump': 'Brain dump', '/voice-capture': 'Voice capture', '/briefing': 'Daily briefing', '/insights': 'Insights', '/settings': 'Settings', '/subscription': 'Plan & billing', '/user-guide': 'Help & guide'};
-    const title = pathname === '/agent' ? 'Nova goals' : names[pathname] || (pathname.startsWith('/category/') ? decodeURIComponent(pathname.split('/').pop() || '') : 'Your memories');
+    const title = pathname === '/agent' ? 'Nova goals' : names[pathname] || categoryName || 'Your memories';
     document.title = `${title} | SaveMe`;
-  }, [pathname]);
+  }, [pathname, categoryName]);
 
   return (
     <div className="workspace-shell min-h-screen flex">
@@ -97,7 +98,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </div>
           <form role="search" className="relative basis-full" onSubmit={event => { event.preventDefault(); navigate(`/all-entries?q=${encodeURIComponent(searchQuery)}`); }}>
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <input type="search" aria-label="Search memories" placeholder="Search your memories…" value={searchQuery} onChange={(event) => onSearchChange(event.target.value)} className="h-10 w-full rounded-xl border border-border/70 bg-muted/20 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
+            <input data-search-input type="search" aria-label="Search memories" placeholder="Search your memories…" value={searchQuery} onChange={(event) => onSearchChange(event.target.value)} className="h-10 w-full rounded-xl border border-border/70 bg-muted/20 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
           </form>
         </div>
 
@@ -118,12 +119,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
 
         {/* Main Content */}
-        <div
+        <main
           data-testid="dashboard-content-shell"
           className="flex-1 w-full max-w-[1500px] mx-auto px-4 md:px-8 lg:px-10 pt-6 md:pt-9 pb-28"
         >
           {children}
-        </div>
+        </main>
       </div>
     </div>
   );

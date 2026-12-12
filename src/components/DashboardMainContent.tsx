@@ -1,6 +1,8 @@
 import React, {useState} from "react";
 import {useNavigate} from "react-router-dom";
-import {Mic, Plus, Upload, ArrowUpRight, ArrowRight, FolderOpen} from "lucide-react";
+import {Mic, Plus, Upload, ArrowUpRight, FolderOpen, NotebookPen, ChevronRight, Lightbulb} from "lucide-react";
+import {Waveform} from "@/components/voice/Waveform";
+import {useVoiceSession} from "@/contexts/VoiceSessionContext";
 import {EnhancedRecentEntries} from "@/components/entries";
 import {StatsCards} from "@/components/StatsCards";
 import {SavedEntry} from "@/types/dashboard";
@@ -12,6 +14,8 @@ import {trackActivationEvent} from "@/lib/analytics";
 
 interface DashboardMainContentProps {
   isLoading?: boolean;
+  loadError?: boolean;
+  onRetry?: () => void;
   userName?: string;
   userTier?: string;
   savedEntries: SavedEntry[];
@@ -31,52 +35,80 @@ interface DashboardMainContentProps {
 
 
 export const DashboardMainContent: React.FC<DashboardMainContentProps> = ({
-  isLoading = false, userName, userTier, savedEntries, allEntries = savedEntries, searchQuery, onSearchChange, onCategorySelect, onAddEntry, onCreateDocument,
+  isLoading = false, loadError, onRetry, userName, userTier, savedEntries, allEntries = savedEntries, searchQuery, onSearchChange, onCategorySelect, onAddEntry, onCreateDocument,
   onEditEntry, onFillEntry, onUseAsTemplate, onDeleteEntry, onViewAllEntries, onViewDocument,
 }) => {
   const navigate = useNavigate();
   const [showWorkspaceDetails, setShowWorkspaceDetails] = useState(false);
   const {filterEntriesByCategory} = useCategoryFilter();
-  const isFirstMemory = !isLoading && allEntries.length === 0;
+  const {status, inputLevelRef, isConnected} = useVoiceSession();
+  const searching = !!searchQuery.trim();
+  const capture = React.useRef<HTMLButtonElement>(null);
+  // The floating microphone still follows users below the dashboard capture area.
+  React.useEffect(() => {
+    const button = capture.current;
+    if (!button || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      button.toggleAttribute("data-capture-visible", entry.isIntersecting);
+    });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [searching]);
+  const isFirstMemory = !isLoading && !loadError && allEntries.length === 0;
   const openVoice = () => {
     trackActivationEvent("brain_dump_start_clicked", {source: "dashboard_first_memory_path"});
     navigate("/voice-capture");
   };
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="workspace-eyebrow mb-2">Your space to remember</p>
-          <h1 className="text-2xl md:text-[30px] font-semibold tracking-tight leading-tight">{isFirstMemory ? "Welcome" : "Welcome back"}{userName ? `, ${userName.split(" ")[0]}` : ""}.</h1>
-          <p className="mt-2 text-sm text-muted-foreground">A little less to hold in your head.</p>
+    <div className="space-y-6">
+      <header className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl md:text-[30px] font-semibold tracking-tight leading-tight">
+            {isFirstMemory ? "Welcome" : "Welcome back"}{userName ? ", " + userName.split(/[ @]/)[0] : ""}.
+          </h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {searching ? "Search across your saved memories." : isFirstMemory ? "Start with one thing you want to remember." : "What’s on your mind?"}
+          </p>
         </div>
-        {userTier && <span className="rounded-full border border-border/70 px-3 py-1.5 text-xs text-muted-foreground">{userTier} plan</span>}
+        {userTier && <span className="shrink-0 rounded-full border border-border/70 px-3 py-1.5 text-xs capitalize text-muted-foreground">{userTier} plan</span>}
       </header>
 
-      <section aria-labelledby="capture-heading" className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/[0.09] to-card p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
-          <div className="max-w-lg">
-            <h2 id="capture-heading" className="text-xl md:text-2xl font-semibold tracking-tight leading-snug">{isFirstMemory ? "Save one thing you want to remember." : "Make room for your next thought."}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{isFirstMemory ? "A useful detail, a small idea, or something for later. Tell Nova, or write it down below." : "Save a thought or find a memory. Nova stays with you as you browse."}</p>
-          </div>
-          <button type="button" onClick={openVoice} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2.5 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
-            <Mic className="h-[18px] w-[18px]" />Talk to Nova<ArrowRight className="ml-3 h-4 w-4" />
-          </button>
+      {!searching && <section aria-label="Capture a memory" className="workspace-panel grid overflow-hidden min-[1000px]:grid-cols-[1.2fr_1fr]">
+        <button ref={capture} type="button" onClick={openVoice} className="group flex flex-col items-center justify-center bg-gradient-to-br from-primary/[.13] via-primary/[.045] to-transparent px-4 py-5 hover:bg-primary/[.04] focus-visible:!outline-offset-[-4px]">
+          <span className="relative flex h-24 w-full max-w-md items-center justify-center">
+            <Waveform status={status} compact levelRef={inputLevelRef} />
+            <span className="relative grid h-16 w-16 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 ring-8 ring-primary/10 transition-transform group-hover:scale-105"><Mic className="h-7 w-7" /></span>
+          </span>
+          <span className="mt-1 text-lg font-semibold tracking-tight">{isConnected ? "Return to Nova" : "Talk to Nova"}</span>
+          <span className="mt-1 text-sm text-muted-foreground">Save a thought or ask about a memory</span>
+        </button>
+        <div className="grid border-t border-border/60 px-3 py-2 min-[1000px]:border-l min-[1000px]:border-t-0">
+          {[
+            {label: "Quick note", hint: "Write a title and save", icon: NotebookPen, action: () => window.dispatchEvent(new Event("saveme:quick-capture"))},
+            {label: "New memory", hint: "Add fields, images or tables", icon: Plus, action: onAddEntry},
+            {label: "Upload document", hint: "Keep a file with your notes", icon: Upload, action: onCreateDocument},
+          ].map(({label, hint, icon: Icon, action}) => (
+            <button key={label} type="button" aria-label={label} onClick={action} className="group flex min-h-16 items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-muted/60">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/[.08] text-primary"><Icon className="h-[18px] w-[18px]" /></span>
+              <span className="flex-1"><span className="block text-sm font-semibold">{label}</span><span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span></span>
+              {label === "Quick note" && <kbd className="hidden rounded border px-1.5 py-0.5 text-xs text-muted-foreground md:block">C</kbd>}
+              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary" />
+            </button>
+          ))}
         </div>
-        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-primary/10 pt-4">
-          <span className="text-xs text-muted-foreground">Prefer to write?</span>
-          <button type="button" onClick={onAddEntry} className="inline-flex min-h-9 items-center gap-2 text-sm font-medium text-foreground hover:text-primary"><Plus className="h-4 w-4" />New memory</button>
-          {!isFirstMemory && <button type="button" onClick={onCreateDocument} className="inline-flex min-h-9 items-center gap-2 text-sm font-medium text-foreground hover:text-primary"><Upload className="h-4 w-4" />Upload document</button>}
-        </div>
-      </section>
+      </section>}
 
-      {isLoading ? <p role="status" className="text-sm text-muted-foreground">Loading your memories…</p> : isFirstMemory ? (
-        <section className="max-w-xl space-y-3 text-sm leading-relaxed text-muted-foreground" aria-label="Your first memory">
-          <p className="font-medium text-foreground">Try something small</p>
-          <p>“The spare keys are in the blue drawer by the door.”</p>
-          <p>Once saved, your memory appears here and in All entries. Search for a word you remember to find it again.</p>
+      {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm">
+        Couldn’t load your memories. <button type="button" className="capture-secondary" onClick={onRetry}>Try again</button>
+      </div>}
+      {isLoading ? <p role="status" className="text-sm text-muted-foreground">Loading your memories…</p> : isFirstMemory && !searchQuery.trim() ? (
+        <section className="flex items-start gap-3 py-2 text-sm leading-relaxed text-muted-foreground" aria-label="Your first memory">
+          <Lightbulb className="mt-1 h-5 w-5 shrink-0 text-primary" />
+          <div><h2 className="font-semibold text-foreground">Try saying this to Nova</h2>
+          <p className="mt-1">“Remember that the spare keys are in the blue drawer.”</p>
+          <p className="mt-1">Once saved, search for “keys” to find the note here.</p></div>
         </section>
-      ) : <><div className="grid items-start gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_320px]">
+      ) : loadError && !allEntries.length ? null : <><div className="grid items-start gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
           <EnhancedRecentEntries entries={savedEntries} maxEntries={searchQuery ? 20 : 5} onEdit={onEditEntry} onFill={onFillEntry} onUseAsTemplate={onUseAsTemplate} onDelete={onDeleteEntry} onView={onViewDocument} onViewAll={onViewAllEntries} title={searchQuery ? "Search results" : "Recent memories"} showViewToggle searchQuery={searchQuery} onClearSearch={() => onSearchChange("")} />
           <section aria-labelledby="collections-heading">

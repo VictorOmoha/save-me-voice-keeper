@@ -90,7 +90,7 @@ export const NovaVoiceAgent: React.FC = () => {
     const text = textInput.trim();
     if (!text || status === "connecting" || status === "acting") return;
     setTextInput("");
-    await sendText(text);
+    if (!await sendText(text)) setTextInput(current => current || text);
   };
 
   const isDisabled = status === "connecting" || status === "acting";
@@ -294,6 +294,7 @@ export const NovaVoiceAgent: React.FC = () => {
         {/* Status + Mic */}
         <div className="flex items-center justify-center gap-3">
           <button
+            data-voice-toggle
             onClick={handleMicClick}
             className={cn(
               "w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 shadow-md",
@@ -301,7 +302,7 @@ export const NovaVoiceAgent: React.FC = () => {
                 ? "bg-red-600 text-white ring-4 ring-red-300 scale-110 animate-pulse"
                 : status === "speaking"
                   ? "bg-emerald-600 text-white ring-4 ring-emerald-300"
-                  : "bg-primary text-white hover:bg-primary/90",
+                  : "bg-primary text-primary-foreground hover:bg-primary/90",
               status === "connecting" && "animate-pulse"
             )}
             aria-label={status === "speaking" ? "Interrupt Nova and speak" : status !== "idle" ? "End voice session" : "Start Nova recording"}
@@ -333,7 +334,7 @@ export const NovaVoiceAgent: React.FC = () => {
             type="text"
             value={textInput}
             onChange={e => setTextInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleSend()}
+            onKeyDown={e => e.key === "Enter" && !e.nativeEvent.isComposing && handleSend()}
             placeholder="Or type here..."
             aria-label="Type a message to Nova"
             disabled={isDisabled}

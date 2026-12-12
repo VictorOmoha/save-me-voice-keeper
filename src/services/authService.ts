@@ -119,6 +119,7 @@ export const authService = {
     } catch (error) {
       const { code } = getAuthErrorInfo(error);
       logAuth('logout failed', { code });
+      throw error;
     }
   },
 

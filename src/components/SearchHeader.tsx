@@ -14,9 +14,7 @@ import { SmartSearchWithBoundary as SmartSearch } from "./SmartSearch";
 import { SavedEntry } from "@/types/dashboard";
 import { EntryViewDialog } from "@/components/recentEntries/EntryViewDialog";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { auth } from "@/lib/firebase";
-import { signOut } from "firebase/auth";
-import { revokeExtensionCredentials } from "@/services/extensionCredentialService";
+import {useAuth} from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
 interface SearchHeaderProps {
@@ -47,6 +45,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
 }) => {
   const [viewingEntry, setViewingEntry] = useState<SavedEntry | null>(null);
   const navigate = useNavigate();
+  const {logout} = useAuth();
 
   const handleEntrySelect = (entry: SavedEntry) => {
     setViewingEntry(entry);
@@ -54,8 +53,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
 
   const handleSignOut = async () => {
     try {
-      await revokeExtensionCredentials();
-      await signOut(auth);
+      await logout();
       toast.success("Signed out successfully");
       navigate('/login');
     } catch (error) {
@@ -100,12 +98,13 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
         </nav>
 
         {/* Smart Search Bar - Skeletal */}
-        <div className="flex-1 max-w-md ml-auto">
+        <div className="min-w-0 flex-1 max-w-md ml-auto">
           <SmartSearch
             entries={savedEntries}
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             onEntrySelect={handleEntrySelect}
+            onSubmitQuery={query => navigate("/all-entries?q=" + encodeURIComponent(query))}
             placeholder="Search your memories…"
             className="w-full workspace-search"
           />

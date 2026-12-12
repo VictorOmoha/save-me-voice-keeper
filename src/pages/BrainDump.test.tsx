@@ -96,4 +96,16 @@ describe('BrainDumpPage first workflow state', () => {
     expect(screen.getByText('Title')).toBeTruthy();
     expect(screen.getByText('Category')).toBeTruthy();
   });
+
+  it('organizes and saves the latest text with the requested category in one voice action', async () => {
+    renderPage();
+    const raw = "Check the ticket prices before Friday";
+    fireEvent.change(screen.getByPlaceholderText(/What's on your mind right now/i), {target: {value: raw}});
+    fireEvent(window, new CustomEvent("brain-dump:save", {detail: {category: "budget"}}));
+    expect(saveEntryMock).toHaveBeenCalledWith(expect.objectContaining({
+      category: "Finance", fields: expect.objectContaining({originalText: raw, category: "Finance"}),
+    }));
+    expect(saveEntryMock).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Check the ticket prices/i)).toBeTruthy();
+  });
 });

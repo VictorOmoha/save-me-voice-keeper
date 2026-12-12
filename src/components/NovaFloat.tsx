@@ -38,7 +38,7 @@ export const NovaFloat = () => {
     : voice.status === "thinking" ? "Nova is thinking" : voice.microphoneActive ? "Listening" : active ? "Connected" : "Talk to Nova";
 
   return (
-    <section aria-label="Nova conversation" className="nova-conversation fixed bottom-4 right-3 left-3 sm:left-auto sm:right-6 z-50" onKeyDown={(event) => {
+    <section data-idle={!active && !expanded && !voice.error && !voice.draft && !voice.conversationHistory.length} aria-label="Nova conversation" className="nova-conversation fixed bottom-4 right-3 left-3 sm:left-auto sm:right-6 z-50" onKeyDown={(event) => {
       if (event.key === "Escape" && expanded) { event.stopPropagation(); minimize(); }
     }}>
       {expanded && (
